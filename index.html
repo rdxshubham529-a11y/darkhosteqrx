@@ -1,0 +1,50 @@
+<script>
+  const $=id=>document.getElementById(id);
+  const kb=n=>n<1024?Math.round(n)+' B':(n/1024).toFixed(1)+' KB';
+  let selected=null;
+  function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(window.tt);window.tt=setTimeout(()=>el.style.display='none',2600)}
+  function esc(s){return String(s).replace(/[&<>"']/g,m=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[m]))}
+
+  async function loadSites(){
+    try{
+      const res = await fetch('/api/sites');
+      const items = await res.json();
+      $('count').textContent = items.length;
+      $('storage').textContent = kb(items.reduce((a,x)=>a+x.size,0));
+      $('list').innerHTML = items.length ? items.map(x=>`<div class="row"><div><b>${esc(x.name)}</b><br><small style="color:var(--muted)">${esc(x.file)}</small></div><div style="color:var(--muted)">${esc(x.date)}</div><div><span class="pill">live ✅</span></div><div style="display:flex;gap:6px"><a href="${x.url}" target="_blank"><button class="btn ghost mini">Open</button></a><button class="btn ghost mini" onclick="download('${x.id}')">Download</button></div></div>`).join('') : '<div class="empty">No submissions yet. Upload an HTML file to get started.</div>';
+    }catch(e){ console.log(e); }
+  }
+
+  function selectFile(f){if(!f)return;if(!/\.html?$/i.test(f.name)){toast('Please choose an HTML file.');return}if(f.size>5*1024*1024){toast('File is larger than 5 MB.');return}selected=f;$('filename').textContent=f.name;$('filesize').textContent=kb(f.size);$('fileline').style.display='flex';$('project').value=$('project').value||f.name.replace(/\.html?$/i,'').replace(/[^a-z0-9]+/gi,'-').toLowerCase()}
+
+  $('browse').onclick=()=>$('file').click();
+  $('drop').onclick=e=>{if(e.target.tagName!=='BUTTON')$('file').click()};
+  $('file').onchange=e=>selectFile(e.target.files[0]);
+  ['dragenter','dragover'].forEach(n=>$('drop').addEventListener(n,e=>{e.preventDefault();$('drop').classList.add('drag')}));
+  ['dragleave','drop'].forEach(n=>$('drop').addEventListener(n,e=>{e.preventDefault();$('drop').classList.remove('drag')}));
+  $('drop').addEventListener('drop',e=>selectFile(e.dataTransfer.files[0]));
+
+  $('preview').onclick=async()=>{if(!selected){toast('Choose an HTML file first.');return} const c=await selected.text(); const w=window.open(); w.document.open(); w.document.write(c); w.document.close()};
+
+  $('publish').onclick=async()=>{
+    if(!selected){toast('Choose an HTML file first.');return}
+    toast('Uploading... Please wait');
+    const fd = new FormData();
+    fd.append('file', selected);
+    fd.append('project', $('project').value.trim() || 'untitled-site');
+    const res = await fetch('/api/publish', {method:'POST', body: fd});
+    const data = await res.json();
+    if(!data.ok){ toast(data.error||'Upload failed'); return; }
+    $('url').textContent = data.url;
+    $('urlbox').style.display='block';
+    // Link ko clickable banao
+    $('url').onclick = ()=> window.open(data.url, '_blank');
+    $('url').style.cursor='pointer';
+    loadSites();
+    toast('Live ho gaya! Link copy karke bhejo ✅');
+  };
+
+  window.download=id=>{ window.open('/api/download/'+id, '_blank') };
+  $('clear').onclick=async()=>{if(!confirm('Delete all submissions?'))return; await fetch('/api/clear',{method:'POST'}); loadSites(); toast('Cleared')};
+  loadSites();
+</script>
